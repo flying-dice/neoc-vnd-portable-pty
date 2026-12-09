@@ -9,7 +9,7 @@
   </picture>
 </a>
 
-Feature coverage measures Rust source lines executed through the Gherkin `.feature` files against the instrumented module; unit coverage measures the same source lines independently through Rust unit tests. Performance shows this module's measured execution times. The dashboard images are read from the repository's dedicated `metrics` branch, which the shared metrics publisher (upstream NeoC pull request #127, not yet released) will fill; until then the images may be missing. The CI badge above is live.
+Feature coverage measures Rust source lines executed through the Gherkin `.feature` files against the instrumented module; unit coverage measures the same source lines independently through Rust unit tests. Performance shows this module's measured execution times. The dashboard is read from the repository's dedicated `metrics` branch, which the shared native-module CI workflow updates after each push or manual run on `main`; a measurement that CI could not collect is shown as unavailable. The CI badge above is live.
 
 Pseudo-terminals as a native [neoc](https://github.com/flying-dice/neoc) module, over the
 [`portable-pty`](https://crates.io/crates/portable-pty) crate (the terminal layer of WezTerm): open a terminal, start a
@@ -49,8 +49,8 @@ Nothing is unpacked unless both downloads succeed and `shasum` prints `OK`. Alia
 `.luaurc` (`{ "aliases": { "portable_pty": "./native/portable_pty" } }`), require it as `require("@portable_pty")`, and
 grant it by its library name, in the project's `neoc.json` (`{ "allow": ["portable_pty"] }`) or on the command line:
 `neoc run --allow portable_pty main.luau`. The older bare-name lookup (`require("portable_pty")` with `LUA_CPATH`) still
-works in v0.3.0 but is deprecated and retired after it. Don't commit `native/`. Native modules aren't supported on
-Windows. [NeoC's native-modules guide for v0.3.0](https://github.com/flying-dice/neoc/blob/v0.3.0/_docs/native-modules/neoc.md)
+works in v0.3.1 but is deprecated and retired after it. Don't commit `native/`. Native modules aren't supported on
+Windows. [NeoC's native-modules guide for v0.3.1](https://github.com/flying-dice/neoc/blob/v0.3.1/_docs/native-modules/neoc.md)
 has the rest.
 
 **What the grant means.** A native library has the process's full power: a script that holds `portable_pty` starts
@@ -145,7 +145,7 @@ seconds), and when neoc itself exits the kernel hangs up the terminals of the pr
 
 **Windows.** The linked module had a ConPTY pseudo-console for Windows (its output ended with the process, the first
 output was a cursor-position question to answer, and so on). Native modules are not supported on Windows in neoc
-v0.3.0, so none of that is here: this module builds and runs on Linux and macOS. The Windows code is in history
+v0.3.1, so none of that is here: this module builds and runs on Linux and macOS. The Windows code is in history
 ([Recovered from history](#recovered-from-history)).
 
 ## Migrating from `vnd:portable_pty`
@@ -164,12 +164,12 @@ Error text starts with `portable_pty.` where it started with `vnd:portable_pty.`
 
 ## Develop
 
-The official checks run in the NeoC v0.3.0 module kit, from the repository root; CI runs them (doctor, the spec with
+The official checks run in the NeoC v0.3.1 module kit, from the repository root; CI runs them (doctor, the spec with
 the bench, both coverage gates, the unit benches on Linux, and the spec on macOS). Each command builds what it tests
 and writes reports to `bench/out/`. These are the commands; this README does not report their results:
 
 ```sh
-kit() { docker run --rm -v "$PWD:/work" -v neoc-kit-cache:/cache ghcr.io/flying-dice/neoc-module-kit:0.3.0 "$@"; }
+kit() { docker run --rm -v "$PWD:/work" -v neoc-kit-cache:/cache ghcr.io/flying-dice/neoc-module-kit:0.3.1 "$@"; }
 kit doctor --strict             # the pins and the DRY rules; builds nothing
 kit lint                        # rustfmt's default style and clippy -D warnings
 kit spec --no-bench             # quick local path: build, then every feature; needs no Lute
@@ -190,7 +190,7 @@ refuses it):
 
 ```sh
 docker run --rm -v "$PWD:/work" -v neoc-kit-cache:/cache -v "/path/to/lute:/usr/local/bin/lute:ro" \
-  -e LUTE=/usr/local/bin/lute ghcr.io/flying-dice/neoc-module-kit:0.3.0 spec
+  -e LUTE=/usr/local/bin/lute ghcr.io/flying-dice/neoc-module-kit:0.3.1 spec
 ```
 
 **What the bench measures, and what it does not.** Lute has no pseudo-terminal library, so the reference is util-linux's
@@ -220,9 +220,9 @@ alone, the floor a start can approach.
 
 ## NeoC version
 
-This module builds against NeoC v0.3.0, pinned in four places that the kit refuses to see differ: `neoc-module` and
-`neoc-module-spec` in `Cargo.toml` (`tag = "v0.3.0"`, locked in `Cargo.lock`), `ci.yml` (`native-module-ci.yml@v0.3.0`
-with `neoc: 0.3.0`), `release.yml` (`native-module-release.yml@v0.3.0` with `neoc: 0.3.0`) and the kit image (`:0.3.0`,
+This module builds against NeoC v0.3.1, pinned in four places that the kit refuses to see differ: `neoc-module` and
+`neoc-module-spec` in `Cargo.toml` (`tag = "v0.3.1"`, locked in `Cargo.lock`), `ci.yml` (`native-module-ci.yml@v0.3.1`
+with `neoc: 0.3.1`), `release.yml` (`native-module-release.yml@v0.3.1` with `neoc: 0.3.1`) and the kit image (`:0.3.1`,
 above). To move to a newer NeoC, change all of them together and run `cargo update -p neoc-module -p
 neoc-module-spec`, then regenerate the declarations and run every check.
 
