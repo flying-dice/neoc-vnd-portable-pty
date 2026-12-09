@@ -44,9 +44,15 @@ Feature: A terminal ends with its handle
       read_until(pty, "ready")
       pty:kill()
       local status = check(pty:wait())
-      return { signal = string.lower(status.signal or ""), success = status.success }
+      -- the system's words for SIGKILL differ: "Killed" (Linux), "Killed: 9" (the BSDs, macOS); anything else is
+      -- reported as it came, so a failure shows the text
+      local signal = string.lower(status.signal or "")
+      if signal == "killed" or signal == "killed: 9" then
+        signal = "SIGKILL"
+      end
+      return { signal = signal, success = status.success }
       """
-    Then I get the value { signal = "killed", success = false }
+    Then I get the value { signal = "SIGKILL", success = false }
 
   Scenario: A terminal the script still holds when it ends has its process ended
     When I run the Luau script:

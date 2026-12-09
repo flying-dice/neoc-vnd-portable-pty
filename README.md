@@ -109,6 +109,8 @@ pty:close()                        -> ()
 - **Errors** are `{ kind, message, op, reason }`, and `tostring(err)` is `portable_pty.spawn_command: <kind>: <message>`.
   Kinds: `invalid_input`, `spawn`, `closed`, `io`, `other`. The kind is stable; `reason` is the crate's or the operating
   system's wording, for a log.
+- **Status** `signal` is the operating system's wording for the signal that ended the process, so it differs between
+  systems (a killed process is `Killed` on Linux and `Killed: 9` on macOS); test `signal ~= nil`, not its text.
 - **Output** is the bytes a terminal receives: the process's text with its escape sequences, and a read may end in the
   middle of a character. A read returns at most 64 KiB (`max`, 1 to 65536); a write takes at most 1 MiB; at most 256 KiB
   of output wait for the script, and a process that writes more waits until they are read.
