@@ -1,16 +1,5 @@
 # portable_pty for neoc
 
-[![Live CI status](https://github.com/flying-dice/neoc-vnd-portable-pty/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/flying-dice/neoc-vnd-portable-pty/actions/workflows/ci.yml)
-
-<a href="https://github.com/flying-dice/neoc-vnd-portable-pty/actions/workflows/ci.yml">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/flying-dice/neoc-vnd-portable-pty/metrics/dashboard.dark.svg">
-    <img alt="Module health dashboard: feature coverage, unit coverage and benchmark history. See CI for details." src="https://raw.githubusercontent.com/flying-dice/neoc-vnd-portable-pty/metrics/dashboard.light.svg" width="420">
-  </picture>
-</a>
-
-Feature coverage measures Rust source lines executed through the Gherkin `.feature` files against the instrumented module; unit coverage measures the same source lines independently through Rust unit tests. Performance shows this module's measured execution times. The dashboard is read from the repository's dedicated `metrics` branch, which the shared native-module CI workflow updates after each push or manual run on `main`; a measurement that CI could not collect is shown as unavailable. The CI badge above is live.
-
 Pseudo-terminals as a native [neoc](https://github.com/flying-dice/neoc) module, over the
 [`portable-pty`](https://crates.io/crates/portable-pty) crate (the terminal layer of WezTerm): open a terminal, start a
 command on it, type to it, resize it, read what it writes and learn how it ended. It ships as a shared library (`.so`,
@@ -25,8 +14,8 @@ with its own API. The old `_legacy/` folder is gone from the current tree.
 ## Get the library
 
 Each release has one archive per machine, with a `.sha256` next to it. Download it once per machine, into a `native/`
-folder in your project. **No release of this native module exists yet**; the first will be `v0.1.0` (see
-[Releasing](#releasing)), and the commands below name it. Windows has no build, because native modules are not
+folder in your project. Each version is a [GitHub Release](https://github.com/flying-dice/neoc-vnd-portable-pty/releases) tagged `v<version>` (see
+[Releasing](#releasing)); set `v` in the commands below to one of them. Windows has no build, because native modules are not
 supported there.
 
 | machine | `t` | `e` |
@@ -50,7 +39,7 @@ Nothing is unpacked unless both downloads succeed and `shasum` prints `OK`. Alia
 grant it by its library name, in the project's `neoc.json` (`{ "allow": ["portable_pty"] }`) or on the command line:
 `neoc run --allow portable_pty main.luau`. The older bare-name lookup (`require("portable_pty")` with `LUA_CPATH`) still
 works in v0.3.2 but is deprecated and retired after it. Don't commit `native/`. Native modules aren't supported on
-Windows. [NeoC's native-modules guide for v0.3.2](https://github.com/flying-dice/neoc/blob/v0.3.2/_docs/native-modules/neoc.md)
+Windows. [NeoC's native-modules guide for v0.3.3](https://github.com/flying-dice/neoc/blob/v0.3.3/_docs/native-modules/neoc.md)
 has the rest.
 
 **What the grant means.** A native library has the process's full power: a script that holds `portable_pty` starts
@@ -164,12 +153,12 @@ Error text starts with `portable_pty.` where it started with `vnd:portable_pty.`
 
 ## Develop
 
-The official checks run in the NeoC v0.3.2 module kit, from the repository root; CI runs them (doctor, the spec with
+The official checks run in the NeoC v0.3.3 module kit, from the repository root; CI runs them (doctor, the spec with
 the bench, both coverage gates, the unit benches on Linux, and the spec on macOS). Each command builds what it tests
 and writes reports to `bench/out/`. These are the commands; this README does not report their results:
 
 ```sh
-kit() { docker run --rm -v "$PWD:/work" -v neoc-kit-cache:/cache ghcr.io/flying-dice/neoc-module-kit:0.3.2 "$@"; }
+kit() { docker run --rm -v "$PWD:/work" -v neoc-kit-cache:/cache ghcr.io/flying-dice/neoc-module-kit:0.3.3 "$@"; }
 kit doctor --strict             # the pins and the DRY rules; builds nothing
 kit lint                        # rustfmt's default style and clippy -D warnings
 kit spec --no-bench             # quick local path: build, then every feature; needs no Lute
@@ -190,7 +179,7 @@ refuses it):
 
 ```sh
 docker run --rm -v "$PWD:/work" -v neoc-kit-cache:/cache -v "/path/to/lute:/usr/local/bin/lute:ro" \
-  -e LUTE=/usr/local/bin/lute ghcr.io/flying-dice/neoc-module-kit:0.3.2 spec
+  -e LUTE=/usr/local/bin/lute ghcr.io/flying-dice/neoc-module-kit:0.3.3 spec
 ```
 
 **What the bench measures, and what it does not.** Lute has no pseudo-terminal library, so the reference is util-linux's
@@ -210,7 +199,7 @@ timed call is `timeout`, then `script`, then the command, launched from Lute, so
 (and `script`'s own copy loop); this module's side carries its two threads and the call's own work. Neither is a
 minimal PTY, and timings on a shared or busy host fluctuate between runs (the kit takes several trials, and the
 gate ratios in `bench/kit.toml` leave headroom for it). A ratio from a local run is a snapshot of that machine; the
-dashboard (above) shows only the NeoC module's median timing history; the comparative ratios are in the CI report
+[CI runs](https://github.com/flying-dice/neoc-vnd-portable-pty/actions/workflows/ci.yml) show only the NeoC module's median timing history; the comparative ratios are in the CI report
 (`bench.md`), and this README does not repeat them.
 `interactive_echo` (start a process, type 2 KiB to it and read it back) is the one thing only a terminal does and
 the reference cannot offer: `script` reads its own stdin, and a Lute process has none to write. It is timed and
@@ -220,19 +209,18 @@ alone, the floor a start can approach.
 
 ## NeoC version
 
-This module builds against NeoC v0.3.2, pinned in four places that the kit refuses to see differ: `neoc-module` and
-`neoc-module-spec` in `Cargo.toml` (`tag = "v0.3.2"`, locked in `Cargo.lock`), `ci.yml` (`native-module-ci.yml@v0.3.2`
-with `neoc: 0.3.2`), `release.yml` (`native-module-release.yml@v0.3.2` with `neoc: 0.3.2`) and the kit image (`:0.3.2`,
+This module builds against NeoC v0.3.3, pinned in four places that the kit refuses to see differ: `neoc-module` and
+`neoc-module-spec` in `Cargo.toml` (`tag = "v0.3.3"`, locked in `Cargo.lock`), `ci.yml` (`native-module-ci.yml@v0.3.3`
+with `neoc: 0.3.3`), `release.yml` (`native-module-release.yml@v0.3.3` with `neoc: 0.3.3`) and the kit image (`:0.3.3`,
 above). To move to a newer NeoC, change all of them together and run `cargo update -p neoc-module -p
 neoc-module-spec`, then regenerate the declarations and run every check.
 
 ## Releasing
 
 A release builds for Linux x86-64 and arm64 and macOS arm64 and x86-64 (the targets of the reusable release workflow),
-which attaches `neoc-portable_pty-<version>-<target>.tar.gz` and its `.sha256` to the `v<version>` release. This
-repository has published no release, so there are no older assets to carry over; if a release or tag is ever created it
-is never moved or deleted, and a new version is a new tag. `version` in `Cargo.toml` is `0.1.0`, the first native
-release: tag `v0.1.0` after CI is green on `main`. Running `release.yml` by hand against `main` (workflow dispatch) is a
+which attaches `neoc-portable_pty-<version>-<target>.tar.gz` and its `.sha256` to the `v<version>` release. Before this port the repository had no releases, so there are no older assets to carry over; a published tag is
+never moved or deleted, and a new version is a new tag. `version` in `Cargo.toml` is the version to release: tag
+`v<version>` after CI is green on `main`. Running `release.yml` by hand against `main` (workflow dispatch) is a
 packaging rehearsal that builds and checks the archives and publishes nothing; it publishes only on a tag.
 
 ## Recovered from history
