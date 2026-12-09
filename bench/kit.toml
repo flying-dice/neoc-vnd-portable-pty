@@ -1,0 +1,17 @@
+# The module kit's view of portable_pty: benched under neoc against util-linux's `script`, the PTY command the kit image
+# carries (/usr/bin/script), launched through Lute (`@lute/process`). Both sides allocate a pseudo-terminal, run the same
+# `/bin/sh -c <script>` on it and report its whole output (the raw terminal bytes, "\r\n" included) and exit code, so
+# the reference is a real PTY, not the pipes Lute's own process library runs on. Paths are relative to this file.
+
+[module]
+name = "portable_pty"  # the require and grant name
+path = ".."            # its cargo project
+
+[bench]                 # bench.lua, 8 trials (the kit's defaults)
+max_ratio = 1.5         # fail: more than 50% slower than the reference
+warn_ratio = 1.1        # warn: more than 10% slower
+
+[[reference]]
+name = "util-linux-script"
+kind = "lute"          # bench.lute.luau on the pinned Lute release (LUTE), which launches util-linux `script`
+gate = ["run_small", "run_large", "exit_code"]  # `interactive_echo` is not offered by the reference: timed, not gated
