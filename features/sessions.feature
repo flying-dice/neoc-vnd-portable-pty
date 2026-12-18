@@ -6,7 +6,6 @@ Feature: Sessions that any VM can reach by id
   Scenario: A session is found by id, polled without waiting and closed
     When I run the Luau script:
       """
-      local portable_pty = require("@portable_pty")
       local id = assert(portable_pty.open({ program = "/bin/sh" }))
       local pty = assert(portable_pty.session(id))
       -- a silent shell does not hold the poll
@@ -35,7 +34,6 @@ Feature: Sessions that any VM can reach by id
   Scenario: A session reports how the process ended
     When I run the Luau script:
       """
-      local portable_pty = require("@portable_pty")
       local id = assert(portable_pty.open({ program = "/bin/sh", args = { "-c", "echo bye; exit 3" } }))
       local pty = assert(portable_pty.session(id))
       local out
