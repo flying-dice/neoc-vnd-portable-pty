@@ -212,7 +212,11 @@ impl Terminal {
 
     /// A session's output from the absolute offset `after`, without waiting; `None` for a terminal that is not a
     /// session. Also whether the process has ended, and how.
-    pub(crate) fn poll(&self, after: u64, max: usize) -> Option<(crate::stream::Chunk, Option<ExitStatus>)> {
+    pub(crate) fn poll(
+        &self,
+        after: u64,
+        max: usize,
+    ) -> Option<(crate::stream::Chunk, Option<ExitStatus>)> {
         let history = self.history.as_ref()?;
         let exit = match self.exit.get() {
             Some(Ended::Status(s)) => Some(s),

@@ -32,7 +32,9 @@ fn sessions() -> &'static Mutex<HashMap<String, Entry>> {
 fn new_id() -> String {
     use std::io::Read;
     let mut bytes = [0u8; 16];
-    let ok = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes)).is_ok();
+    let ok = std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut bytes))
+        .is_ok();
     if !ok {
         // never a guessable id: refuse to hand out a shell without randomness
         panic!("no randomness for a session id");
@@ -45,10 +47,23 @@ pub(crate) fn insert(terminal: Arc<Terminal>) -> String {
     let expired: Vec<Arc<Terminal>> = {
         let mut map = sessions().lock();
         let now = Instant::now();
-        let old: Vec<String> =
-            map.iter().filter(|(_, e)| now.duration_since(e.last) > IDLE).map(|(k, _)| k.clone()).collect();
-        let expired = old.iter().filter_map(|k| map.remove(k)).map(|e| e.terminal).collect();
-        map.insert(id.clone(), Entry { terminal, last: now });
+        let old: Vec<String> = map
+            .iter()
+            .filter(|(_, e)| now.duration_since(e.last) > IDLE)
+            .map(|(k, _)| k.clone())
+            .collect();
+        let expired = old
+            .iter()
+            .filter_map(|k| map.remove(k))
+            .map(|e| e.terminal)
+            .collect();
+        map.insert(
+            id.clone(),
+            Entry {
+                terminal,
+                last: now,
+            },
+        );
         expired
     };
     // outside the lock: closing a terminal may wait for the process

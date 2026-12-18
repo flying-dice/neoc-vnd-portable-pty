@@ -186,7 +186,12 @@ pub(crate) struct Chunk {
 
 impl History {
     pub(crate) fn new() -> Self {
-        Self { state: Mutex::new(Scroll { bytes: VecDeque::new(), base: 0 }) }
+        Self {
+            state: Mutex::new(Scroll {
+                bytes: VecDeque::new(),
+                base: 0,
+            }),
+        }
     }
 
     /// Append what the process wrote; never waits.
@@ -220,15 +225,18 @@ impl History {
             data.extend_from_slice(&tail[skip - head.len()..skip - head.len() + n]);
         }
         // hold back a character cut at the end of what is there: its rest comes with the next poll
-        if !whole || n == max {
-            if let Err(e) = std::str::from_utf8(&data) {
-                if e.error_len().is_none() {
-                    n = e.valid_up_to();
-                    data.truncate(n);
-                }
-            }
+        if (!whole || n == max)
+            && let Err(e) = std::str::from_utf8(&data)
+            && e.error_len().is_none()
+        {
+            n = e.valid_up_to();
+            data.truncate(n);
         }
-        Chunk { data, next: start + n as u64, truncated }
+        Chunk {
+            data,
+            next: start + n as u64,
+            truncated,
+        }
     }
 }
 

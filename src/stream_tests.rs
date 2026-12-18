@@ -111,7 +111,10 @@ fn history_polls_from_an_offset_and_reports_what_was_dropped() {
     h.push(b"hello ");
     h.push(b"world");
     let c = h.poll(0, 5, false);
-    assert_eq!((c.data.as_slice(), c.next, c.truncated), (&b"hello"[..], 5, false));
+    assert_eq!(
+        (c.data.as_slice(), c.next, c.truncated),
+        (&b"hello"[..], 5, false)
+    );
     let c = h.poll(c.next, 100, false);
     assert_eq!((c.data.as_slice(), c.next), (&b" world"[..], 11));
     assert_eq!(h.poll(11, 10, false).data, b"");

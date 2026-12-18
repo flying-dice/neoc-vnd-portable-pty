@@ -66,9 +66,10 @@ fn a_command_that_is_not_there_is_a_spawn_error_and_a_directory_that_is_not_ther
         panic!("a spawn error");
     };
     assert!(reason.contains("neoc-no-such-program"), "{reason}");
-    let Err(PtyError::Spawn { reason }) =
-        Terminal::spawn(command("/bin/sh", Some("/nowhere/neoc-no-such-directory")), false)
-    else {
+    let Err(PtyError::Spawn { reason }) = Terminal::spawn(
+        command("/bin/sh", Some("/nowhere/neoc-no-such-directory")),
+        false,
+    ) else {
         panic!("a spawn error");
     };
     assert!(
