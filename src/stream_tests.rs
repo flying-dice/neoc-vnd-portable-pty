@@ -104,3 +104,30 @@ fn a_read_takes_a_whole_number_of_bytes_up_to_the_limit() {
     );
     assert!(write_data(vec![0; MAX_WRITE + 1]).is_err());
 }
+
+#[test]
+fn history_polls_from_an_offset_and_reports_what_was_dropped() {
+    let h = History::new();
+    h.push(b"hello ");
+    h.push(b"world");
+    let c = h.poll(0, 5, false);
+    assert_eq!((c.data.as_slice(), c.next, c.truncated), (&b"hello"[..], 5, false));
+    let c = h.poll(c.next, 100, false);
+    assert_eq!((c.data.as_slice(), c.next), (&b" world"[..], 11));
+    assert_eq!(h.poll(11, 10, false).data, b"");
+    // overflow drops the oldest bytes and says so
+    h.push(&vec![b'x'; HISTORY]);
+    let c = h.poll(0, 4, false);
+    assert!(c.truncated);
+    assert_eq!(c.next, 11 + 4);
+}
+
+#[test]
+fn history_holds_back_a_cut_character() {
+    let h = History::new();
+    h.push(&"é".as_bytes()[..1]);
+    assert_eq!(h.poll(0, 10, false).data, b"");
+    assert_eq!(h.poll(0, 10, true).data, &"é".as_bytes()[..1]);
+    h.push(&"é".as_bytes()[1..]);
+    assert_eq!(h.poll(0, 10, false).data, "é".as_bytes());
+}

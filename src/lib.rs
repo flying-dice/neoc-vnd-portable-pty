@@ -72,6 +72,7 @@ use neoc_module::mlua_ir;
 
 mod options;
 mod path;
+mod registry;
 mod stream;
 mod terminal;
 
@@ -84,6 +85,7 @@ mod api {
     use super::mlua_ir;
     use super::options;
     use super::path::OsPath;
+    use super::registry;
     use super::stream::{self, Read};
     use super::terminal::Terminal;
     use mlua_ir::{Bytes, LuaError, Object, Options, Shape};
@@ -163,6 +165,23 @@ mod api {
     #[derive(Clone, Object)]
     pub struct Pty {
         terminal: Arc<Terminal>,
+        /// The id of a session (`open`): `close` takes it out of the registry.
+        id: Option<String>,
+    }
+
+    /// What `output` returns.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Shape)]
+    pub struct Output {
+        /// The text written from `after` on, at most `max` bytes (a character cut at the end is left for the next call).
+        pub data: String,
+        /// The offset to pass as `after` next time.
+        pub next: u64,
+        /// The process has ended and its output was read to the end.
+        pub exited: bool,
+        /// The exit code once `exited`.
+        pub exit_code: Option<u32>,
+        /// Output between `after` and `data` was dropped: the session keeps the last 256 KiB.
+        pub truncated: bool,
     }
 
     #[mlua_ir::object]
@@ -302,7 +321,39 @@ mod api {
         /// pty:close()
         /// ```
         pub fn close(&self) {
+            if let Some(id) = &self.id {
+                registry::remove(id);
+            }
             self.terminal.close();
+        }
+
+        /// Session output, without waiting: what the process wrote from the absolute offset `after` (0 when not given:
+        /// the start), at most `max` bytes (from 1 to 65536, the default). Poll with `after = next` of the last
+        /// call. Any VM can poll the same session, so the output is kept (the last 256 KiB), not taken. Only for a
+        /// session (`open`); `invalid_input` for a terminal from `spawn_command`.
+        pub fn output(&self, after: Option<f64>, max: Option<u32>) -> Result<Output, PtyError> {
+            let max = stream::read_size(max).map_err(|reason| PtyError::InvalidInput { reason })?;
+            let after = match after {
+                None => 0,
+                Some(a) if a >= 0.0 && a.fract() == 0.0 && a < 9.0e15 => a as u64,
+                Some(_) => {
+                    return Err(PtyError::InvalidInput {
+                        reason: "`after` must be a whole number from 0".to_owned(),
+                    });
+                }
+            };
+            let Some((chunk, exit)) = self.terminal.poll(after, max) else {
+                return Err(PtyError::InvalidInput {
+                    reason: "`output` is for a session from `open`".to_owned(),
+                });
+            };
+            Ok(Output {
+                data: String::from_utf8_lossy(&chunk.data).into_owned(),
+                next: chunk.next,
+                exited: exit.is_some(),
+                exit_code: exit.map(|e| e.exit_code),
+                truncated: chunk.truncated,
+            })
         }
     }
 
@@ -327,9 +378,39 @@ mod api {
     /// ```
     pub fn spawn_command(opts: Spawn) -> Result<Pty, PtyError> {
         let command = options::command(opts)?;
-        let terminal = Terminal::spawn(command)?;
+        let terminal = Terminal::spawn(command, false)?;
         Ok(Pty {
             terminal: Arc::new(terminal),
+            id: None,
+        })
+    }
+
+    /// Open a session: start a command as `spawn_command` does and keep it in the library's registry under a new
+    /// id, which is returned. The registry is process-wide, so any VM of the process reaches the session by its id
+    /// with `session`, and the session outlives the handle and the VM that opened it: it ends at `close()` (or after
+    /// an hour with no `session` call). Its output is read by a thread of the session and kept (`output`); nothing
+    /// waits for the script.
+    ///
+    /// ```luau
+    /// local id = assert(portable_pty.open({ program = "/bin/sh", args = { "-c", "sleep 5" } }))
+    /// assert(type(id) == "string")
+    /// assert(portable_pty.session(id)):close()
+    /// ```
+    pub fn open(opts: Spawn) -> Result<String, PtyError> {
+        let command = options::command(opts)?;
+        let terminal = Arc::new(Terminal::spawn(command, true)?);
+        Ok(registry::insert(terminal))
+    }
+
+    /// The session `id` names, or `nil` when there is none (closed, expired, or never opened).
+    ///
+    /// ```luau
+    /// assert(portable_pty.session("no-such-session") == nil)
+    /// ```
+    pub fn session(id: String) -> Option<Pty> {
+        registry::get(&id).map(|terminal| Pty {
+            terminal,
+            id: Some(id),
         })
     }
 }

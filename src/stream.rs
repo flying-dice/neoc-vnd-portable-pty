@@ -9,6 +9,10 @@ use std::collections::VecDeque;
 
 use parking_lot::{Condvar, Mutex};
 
+/// The most output a session keeps for later reads (a scrollback): older bytes are dropped, and a reader that asks
+/// for them is told (`truncated`).
+pub(crate) const HISTORY: usize = 256 * 1024;
+
 /// The most bytes one read returns, and how many it returns when it is not told.
 pub(crate) const MAX_READ: usize = 64 * 1024;
 
@@ -154,6 +158,77 @@ impl Output {
     #[cfg(test)]
     pub(crate) fn held(&self) -> usize {
         self.state.lock().bytes.len()
+    }
+}
+
+/// The output of a session: a bounded scrollback that is never waited on. The reader's thread appends without waiting
+/// (the oldest bytes fall off the front), and a poll reads from an absolute offset, so any number of requests, on any
+/// thread, can follow the same terminal without taking the bytes from each other.
+pub(crate) struct History {
+    state: Mutex<Scroll>,
+}
+
+struct Scroll {
+    bytes: VecDeque<u8>,
+    /// The absolute offset of `bytes[0]`: how many bytes were dropped from the front.
+    base: u64,
+}
+
+/// What a poll of a [`History`] returns.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Chunk {
+    pub(crate) data: Vec<u8>,
+    /// Where the next poll starts.
+    pub(crate) next: u64,
+    /// Bytes between `after` and the start of `data` were dropped (the poll was too late, or slow).
+    pub(crate) truncated: bool,
+}
+
+impl History {
+    pub(crate) fn new() -> Self {
+        Self { state: Mutex::new(Scroll { bytes: VecDeque::new(), base: 0 }) }
+    }
+
+    /// Append what the process wrote; never waits.
+    pub(crate) fn push(&self, chunk: &[u8]) {
+        let mut s = self.state.lock();
+        s.bytes.extend(chunk);
+        if s.bytes.len() > HISTORY {
+            let over = s.bytes.len() - HISTORY;
+            s.bytes.drain(..over);
+            s.base += over as u64;
+        }
+    }
+
+    /// At most `max` bytes from the absolute offset `after` (clamped into what is held). `whole` says the output is
+    /// over, so a character cut at the end is returned as it is instead of being held back for its rest.
+    pub(crate) fn poll(&self, after: u64, max: usize, whole: bool) -> Chunk {
+        let s = self.state.lock();
+        let end = s.base + s.bytes.len() as u64;
+        let truncated = after < s.base;
+        let start = after.clamp(s.base, end);
+        let skip = (start - s.base) as usize;
+        let mut n = max.min(s.bytes.len() - skip);
+        let mut data = Vec::with_capacity(n);
+        let (head, tail) = s.bytes.as_slices();
+        if skip < head.len() {
+            let h = &head[skip..];
+            data.extend_from_slice(&h[..h.len().min(n)]);
+            let rest = n - data.len();
+            data.extend_from_slice(&tail[..rest]);
+        } else {
+            data.extend_from_slice(&tail[skip - head.len()..skip - head.len() + n]);
+        }
+        // hold back a character cut at the end of what is there: its rest comes with the next poll
+        if !whole || n == max {
+            if let Err(e) = std::str::from_utf8(&data) {
+                if e.error_len().is_none() {
+                    n = e.valid_up_to();
+                    data.truncate(n);
+                }
+            }
+        }
+        Chunk { data, next: start + n as u64, truncated }
     }
 }
 

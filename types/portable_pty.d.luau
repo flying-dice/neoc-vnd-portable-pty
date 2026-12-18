@@ -23,6 +23,20 @@ export type portable_pty_ExitStatus = {
 	success: boolean,
 }
 
+--- What `output` returns.
+export type portable_pty_Output = {
+	--- The text written from `after` on, at most `max` bytes (a character cut at the end is left for the next call).
+	data: string,
+	--- The offset to pass as `after` next time.
+	next: number,
+	--- The process has ended and its output was read to the end.
+	exited: boolean,
+	--- The exit code once `exited`.
+	exit_code: number?,
+	--- Output between `after` and `data` was dropped: the session keeps the last 256 KiB.
+	truncated: boolean,
+}
+
 --- A terminal and the process on it: what `spawn_command` returns. Copies of the handle are the same terminal;
 --- it is closed when the last one is collected.
 declare extern type portable_pty_Pty with
@@ -135,6 +149,11 @@ declare extern type portable_pty_Pty with
 	--- pty:close()
 	--- ```
 	close: (self: portable_pty_Pty) -> ()
+	--- Session output, without waiting: what the process wrote from the absolute offset `after` (0 when not given:
+	--- the start), at most `max` bytes (from 1 to 65536, the default). Poll with `after = next` of the last
+	--- call. Any VM can poll the same session, so the output is kept (the last 256 KiB), not taken. Only for a
+	--- session (`open`); `invalid_input` for a terminal from `spawn_command`.
+	output: (self: portable_pty_Pty, after: number?, max: number?) -> (portable_pty_Output?, portable_pty_PtyError?)
 end
 
 --- The kinds of `portable_pty_PtyError`.
@@ -198,6 +217,24 @@ export type portable_pty = {
 	--- assert(assert(shell:wait()).success)
 	--- ```
 	spawn_command: (opts: portable_pty_Spawn?) -> (portable_pty_Pty?, portable_pty_PtyError?),
+	--- Open a session: start a command as `spawn_command` does and keep it in the library's registry under a new
+	--- id, which is returned. The registry is process-wide, so any VM of the process reaches the session by its id
+	--- with `session`, and the session outlives the handle and the VM that opened it: it ends at `close()` (or after
+	--- an hour with no `session` call). Its output is read by a thread of the session and kept (`output`); nothing
+	--- waits for the script.
+	---
+	--- ```luau
+	--- local id = assert(portable_pty.open({ program = "/bin/sh", args = { "-c", "sleep 5" } }))
+	--- assert(type(id) == "string")
+	--- assert(portable_pty.session(id)):close()
+	--- ```
+	open: (opts: portable_pty_Spawn?) -> (string?, portable_pty_PtyError?),
+	--- The session `id` names, or `nil` when there is none (closed, expired, or never opened).
+	---
+	--- ```luau
+	--- assert(portable_pty.session("no-such-session") == nil)
+	--- ```
+	session: (id: string) -> portable_pty_Pty?,
 }
 
 declare require: ((path: "portable_pty") -> portable_pty)

@@ -215,6 +215,17 @@ with `neoc: 0.3.3`), `release.yml` (`native-module-release.yml@v0.3.3` with `neo
 above). To move to a newer NeoC, change all of them together and run `cargo update -p neoc-module -p
 neoc-module-spec`, then regenerate the declarations and run every check.
 
+## Sessions (v0.2.0)
+
+For an app served from several VMs of one process, where a handle held in one VM cannot be reached from the next request.
+`portable_pty.open(opts)` starts a command (same options as `spawn_command`) and keeps it in a registry inside the
+library, which the process loads once: it returns a session id, and `portable_pty.session(id)` returns the `Pty` for it
+from any VM (`nil` when closed or expired). A thread of the session drains the terminal into the last 256 KiB of output,
+so nothing blocks: `pty:output(after, max)` returns `{ data, next, exited, exit_code, truncated }` for the bytes from the
+absolute offset `after` (poll with the last `next`), and several readers can follow the same session. `write` and `resize`
+work as before; `close()` ends the process and removes the session. A session nobody looked up for an hour is closed the
+next time one is opened. The library pins itself in memory (`RTLD_NODELETE`) so the registry outlives any one VM.
+
 ## Releasing
 
 A release builds for Linux x86-64 and arm64 and macOS arm64 and x86-64 (the targets of the reusable release workflow),
