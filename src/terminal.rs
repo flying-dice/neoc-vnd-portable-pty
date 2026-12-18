@@ -38,7 +38,7 @@ use pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 use crate::api::{ExitStatus, PtyError};
 use crate::options::{Command, existing_dir};
-use crate::stream::{Output, READ_CHUNK};
+use crate::stream::{Chunk, History, Output, READ_CHUNK};
 
 /// How long the child's thread sleeps between two looks at a process that gave no sign of ending. The end of the
 /// output wakes it at once (see [`Signal::Look`]), so this is only how late `wait()` learns of a process that ended
@@ -149,6 +149,8 @@ type Master = Mutex<Option<Box<dyn MasterPty + Send>>>;
 /// The terminal a `Pty` handle holds. Dropping it closes it.
 pub(crate) struct Terminal {
     output: Arc<Output>,
+    /// Set for a session: the reader fills this and never waits for a `read`.
+    history: Option<Arc<History>>,
     master: Master,
     /// The process's input. Dropping it says "end of input" to the process (the crate writes a newline and the
     /// terminal's end-of-file character to the terminal, which waits while the process's input is full).
@@ -162,6 +164,15 @@ pub(crate) struct Terminal {
 impl Terminal {
     /// Open a terminal and start `command` on it. It forks, so it may take a moment.
     pub(crate) fn spawn(command: Command) -> Result<Self, PtyError> {
+        Self::start(command, false)
+    }
+
+    /// As [`Terminal::spawn`], for a session: the output is kept for polls and nothing waits for a `read`.
+    pub(crate) fn spawn_session(command: Command) -> Result<Self, PtyError> {
+        Self::start(command, true)
+    }
+
+    fn start(command: Command, session: bool) -> Result<Self, PtyError> {
         let size = PtySize {
             rows: command.rows,
             cols: command.cols,
@@ -184,7 +195,8 @@ impl Terminal {
             let _lost = lost;
             watch_child(child, &signalled, &said);
         })?;
-        let (output, writer) = match attach(pair.master.as_ref(), &signals) {
+        let history = session.then(|| Arc::new(History::new()));
+        let (output, writer) = match attach(pair.master.as_ref(), &signals, history.clone()) {
             Ok(attached) => attached,
             Err(e) => {
                 let _ = signals.send(Signal::Kill);
@@ -193,6 +205,7 @@ impl Terminal {
         };
         Ok(Self {
             output,
+            history,
             master: Mutex::new(Some(pair.master)),
             writer: Mutex::new(Some(writer)),
             child: Mutex::new(signals),
@@ -202,8 +215,28 @@ impl Terminal {
         })
     }
 
+    pub(crate) fn is_session(&self) -> bool {
+        self.history.is_some()
+    }
+
     pub(crate) fn output(&self) -> &Output {
         &self.output
+    }
+
+    /// A session's output from the absolute offset `after`, without waiting; `None` for a terminal that is not a
+    /// session. Also whether the process has ended, and how.
+    pub(crate) fn poll(&self, after: u64, max: usize) -> Option<(Chunk, Option<ExitStatus>)> {
+        let history = self.history.as_ref()?;
+        let exit = match self.exit.get() {
+            Some(Ended::Status(s)) => Some(s),
+            _ => None,
+        };
+        // over: the process ended and its output has been read to the end (so nothing more will be appended)
+        let over = exit.is_some() && self.output.ended();
+        let chunk = history.poll(after, max, over);
+        // exited only once the caller has been given everything
+        let exit = exit.filter(|_| over && chunk.next == chunk.end);
+        Some((chunk, exit))
     }
 
     pub(crate) fn is_closed(&self) -> bool {
@@ -348,6 +381,7 @@ fn other(e: impl std::fmt::Display) -> PtyError {
 fn attach(
     master: &(dyn MasterPty + Send),
     signals: &mpsc::Sender<Signal>,
+    history: Option<Arc<History>>,
 ) -> Result<(Arc<Output>, Box<dyn Write + Send>), PtyError> {
     let reader = master.try_clone_reader().map_err(other)?;
     let writer = master.take_writer().map_err(other)?;
@@ -356,7 +390,7 @@ fn attach(
         let output = Arc::clone(&output);
         let look = signals.clone();
         thread("neoc-pty-read", move || {
-            read_output(reader, &output);
+            read_output(reader, &output, history.as_deref());
             // the process is ending or has ended: the child's thread looks now
             let _ = look.send(Signal::Look);
         })?;
@@ -397,14 +431,20 @@ fn builder(command: Command) -> Result<CommandBuilder, PtyError> {
 }
 
 /// The reader's thread: the terminal's output into the buffer until its other end is closed.
-fn read_output(mut reader: Box<dyn Read + Send>, output: &Output) {
+fn read_output(mut reader: Box<dyn Read + Send>, output: &Output, history: Option<&History>) {
     let mut chunk = vec![0; READ_CHUNK];
     let end = loop {
         match reader.read(&mut chunk) {
             Ok(0) => break Ok(()),
             Ok(n) => {
-                if !output.push_blocking(&chunk[..n]) {
-                    return;
+                match history {
+                    // a session: never wait for a reader; the bytes are kept for polls
+                    Some(history) => history.push(&chunk[..n]),
+                    None => {
+                        if !output.push_blocking(&chunk[..n]) {
+                            return;
+                        }
+                    }
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}

@@ -104,3 +104,72 @@ fn a_read_takes_a_whole_number_of_bytes_up_to_the_limit() {
     );
     assert!(write_data(vec![0; MAX_WRITE + 1]).is_err());
 }
+
+#[test]
+fn history_polls_from_an_offset_and_reports_what_was_dropped() {
+    let h = History::new();
+    h.push(b"hello ");
+    h.push(b"world");
+    let c = h.poll(0, 5, false);
+    assert_eq!(
+        (c.data.as_slice(), c.next, c.truncated),
+        (&b"hello"[..], 5, false)
+    );
+    let c = h.poll(c.next, 100, false);
+    assert_eq!((c.data.as_slice(), c.next), (&b" world"[..], 11));
+    assert_eq!(h.poll(11, 10, false).data, b"");
+    // overflow drops the oldest bytes and says so
+    h.push(&vec![b'x'; HISTORY]);
+    let c = h.poll(0, 4, false);
+    assert!(c.truncated);
+    assert_eq!(c.next, 11 + 4);
+}
+
+#[test]
+fn history_holds_back_a_cut_character() {
+    let h = History::new();
+    h.push(&"é".as_bytes()[..1]);
+    assert_eq!(h.poll(0, 10, false).data, b"");
+    assert_eq!(h.poll(0, 10, true).data, &"é".as_bytes()[..1]);
+    h.push(&"é".as_bytes()[1..]);
+    assert_eq!(h.poll(0, 10, false).data, "é".as_bytes());
+}
+
+#[test]
+fn a_cut_character_is_held_back_after_an_invalid_byte() {
+    let h = History::new();
+    let mut bytes = vec![0xFF, b'a'];
+    bytes.extend_from_slice(&"é".as_bytes()[..1]);
+    h.push(&bytes);
+    assert_eq!(h.poll(0, 10, false).data, vec![0xFF, b'a']);
+}
+
+#[test]
+fn a_small_max_still_advances_over_a_long_character() {
+    let h = History::new();
+    h.push("é€".as_bytes());
+    let mut at = 0;
+    let mut seen = Vec::new();
+    for _ in 0..10 {
+        let c = h.poll(at, 1, true);
+        if c.data.is_empty() {
+            break;
+        }
+        assert!(std::str::from_utf8(&c.data).is_ok());
+        seen.extend(c.data);
+        at = c.next;
+    }
+    assert_eq!(seen, "é€".as_bytes());
+}
+
+#[test]
+fn a_character_split_across_pushes_is_not_returned_in_halves() {
+    let h = History::new();
+    let e = "é".as_bytes();
+    h.push(&e[..1]);
+    let first = h.poll(0, 1, false);
+    assert_eq!((first.data.as_slice(), first.next), (&b""[..], 0));
+    h.push(&e[1..]);
+    let second = h.poll(0, 1, false);
+    assert_eq!((second.data.as_slice(), second.next), (e, 2));
+}

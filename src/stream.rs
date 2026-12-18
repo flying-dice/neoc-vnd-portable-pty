@@ -9,6 +9,10 @@ use std::collections::VecDeque;
 
 use parking_lot::{Condvar, Mutex};
 
+/// The most output a session keeps for later reads (a scrollback): older bytes are dropped, and a reader that asks
+/// for them is told (`truncated`).
+pub(crate) const HISTORY: usize = 256 * 1024;
+
 /// The most bytes one read returns, and how many it returns when it is not told.
 pub(crate) const MAX_READ: usize = 64 * 1024;
 
@@ -154,6 +158,109 @@ impl Output {
     #[cfg(test)]
     pub(crate) fn held(&self) -> usize {
         self.state.lock().bytes.len()
+    }
+}
+
+/// The output of a session: a bounded scrollback that is never waited on. The reader's thread appends without waiting
+/// (the oldest bytes fall off the front), and a poll reads from an absolute offset, so any number of requests, on any
+/// thread, can follow the same terminal without taking the bytes from each other.
+pub(crate) struct History {
+    state: Mutex<Scroll>,
+}
+
+struct Scroll {
+    bytes: VecDeque<u8>,
+    /// The absolute offset of `bytes[0]`: how many bytes were dropped from the front.
+    base: u64,
+}
+
+/// What a poll of a [`History`] returns.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Chunk {
+    pub(crate) data: Vec<u8>,
+    /// Where the next poll starts.
+    pub(crate) next: u64,
+    /// Bytes between `after` and the start of `data` were dropped (the poll was too late, or slow).
+    pub(crate) truncated: bool,
+    /// The offset after the last byte held when this was taken.
+    pub(crate) end: u64,
+}
+
+/// A character cut at the end of some bytes: `have` of its `need` bytes are there.
+struct Cut {
+    have: usize,
+    need: usize,
+}
+
+/// The character cut at the end of `data`, if any. Looks at the last bytes alone, so an invalid byte earlier on does not
+/// stop a cut character being seen.
+fn cut_tail(data: &[u8]) -> Option<Cut> {
+    for have in 1..=3.min(data.len()) {
+        let byte = data[data.len() - have];
+        if byte & 0xC0 == 0x80 {
+            continue; // a continuation byte: look further back for its lead
+        }
+        let need = match byte {
+            0xC2..=0xDF => 2,
+            0xE0..=0xEF => 3,
+            0xF0..=0xF4 => 4,
+            _ => return None,
+        };
+        return (need > have).then_some(Cut { have, need });
+    }
+    None
+}
+
+impl History {
+    pub(crate) fn new() -> Self {
+        Self {
+            state: Mutex::new(Scroll {
+                bytes: VecDeque::new(),
+                base: 0,
+            }),
+        }
+    }
+
+    /// Append what the process wrote; never waits.
+    pub(crate) fn push(&self, chunk: &[u8]) {
+        let mut s = self.state.lock();
+        s.bytes.extend(chunk);
+        if s.bytes.len() > HISTORY {
+            let over = s.bytes.len() - HISTORY;
+            s.bytes.drain(..over);
+            s.base += over as u64;
+        }
+    }
+
+    /// At most `max` bytes from the absolute offset `after` (clamped into what is held). `whole` says the output is
+    /// over, so a character cut at the end is returned as it is instead of being held back for its rest.
+    pub(crate) fn poll(&self, after: u64, max: usize, whole: bool) -> Chunk {
+        let s = self.state.lock();
+        let end = s.base + s.bytes.len() as u64;
+        let truncated = after < s.base;
+        let start = after.clamp(s.base, end);
+        let skip = (start - s.base) as usize;
+        let available = s.bytes.len() - skip;
+        let take = |n: usize| -> Vec<u8> { s.bytes.range(skip..skip + n).copied().collect() };
+        let mut n = max.min(available);
+        let mut data = take(n);
+        // a poll ends on a character boundary: a cut character is completed from what is there, or left for the next
+        // poll while the process may still write its rest (`whole` says nothing more will come)
+        if let Some(Cut { have, need }) = cut_tail(&data) {
+            if available - n >= need - have {
+                n += need - have;
+                data = take(n);
+            } else if !whole {
+                n -= have;
+                data.truncate(n);
+            }
+        }
+        Chunk {
+            data,
+            next: start + n as u64,
+            truncated,
+            end,
+        }
     }
 }
 
