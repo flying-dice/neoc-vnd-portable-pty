@@ -155,6 +155,7 @@ fn a_small_max_still_advances_over_a_long_character() {
         if c.data.is_empty() {
             break;
         }
+        assert!(std::str::from_utf8(&c.data).is_ok());
         seen.extend(c.data);
         at = c.next;
     }

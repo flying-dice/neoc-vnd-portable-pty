@@ -188,7 +188,7 @@ pub(crate) struct Chunk {
 
 /// How many bytes at the end of `data` are the start of a UTF-8 character whose rest is not there yet. Looks at the
 /// last bytes alone, so an invalid byte earlier on does not stop a cut character being held back.
-fn incomplete_tail(data: &[u8]) -> usize {
+fn incomplete_tail(data: &[u8]) -> (usize, usize) {
     for back in 1..=3.min(data.len()) {
         let byte = data[data.len() - back];
         if byte & 0xC0 == 0x80 {
@@ -198,11 +198,11 @@ fn incomplete_tail(data: &[u8]) -> usize {
             0xC2..=0xDF => 2,
             0xE0..=0xEF => 3,
             0xF0..=0xF4 => 4,
-            _ => return 0,
+            _ => return (0, 0),
         };
-        return if need > back { back } else { 0 };
+        return if need > back { (back, need) } else { (0, 0) };
     }
-    0
+    (0, 0)
 }
 
 impl History {
@@ -234,24 +234,20 @@ impl History {
         let truncated = after < s.base;
         let start = after.clamp(s.base, end);
         let skip = (start - s.base) as usize;
-        let mut n = max.min(s.bytes.len() - skip);
-        let mut data = Vec::with_capacity(n);
-        let (head, tail) = s.bytes.as_slices();
-        if skip < head.len() {
-            let h = &head[skip..];
-            data.extend_from_slice(&h[..h.len().min(n)]);
-            let rest = n - data.len();
-            data.extend_from_slice(&tail[..rest]);
-        } else {
-            data.extend_from_slice(&tail[skip - head.len()..skip - head.len() + n]);
-        }
+        let held_end = s.bytes.len() - skip;
+        let take = |n: usize| -> Vec<u8> { s.bytes.range(skip..skip + n).copied().collect() };
+        let mut n = max.min(held_end);
+        let mut data = take(n);
         // hold back a character cut at the end of what is there: its rest comes with the next poll
         if !whole || n == max {
-            // never to nothing: a `max` shorter than a character would never advance
-            let held = incomplete_tail(&data);
+            let (held, need) = incomplete_tail(&data);
             if held < n || n < max {
                 n -= held;
                 data.truncate(n);
+            } else if held > 0 && held_end - n >= need - held {
+                // `max` is shorter than the character: give it whole, so a poll always ends on a boundary
+                n += need - held;
+                data = take(n);
             }
         }
         Chunk {
