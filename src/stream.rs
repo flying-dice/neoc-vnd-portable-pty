@@ -186,11 +186,17 @@ pub(crate) struct Chunk {
     pub(crate) end: u64,
 }
 
-/// How many bytes at the end of `data` are the start of a UTF-8 character whose rest is not there yet. Looks at the
-/// last bytes alone, so an invalid byte earlier on does not stop a cut character being held back.
-fn incomplete_tail(data: &[u8]) -> (usize, usize) {
-    for back in 1..=3.min(data.len()) {
-        let byte = data[data.len() - back];
+/// A character cut at the end of some bytes: `have` of its `need` bytes are there.
+struct Cut {
+    have: usize,
+    need: usize,
+}
+
+/// The character cut at the end of `data`, if any. Looks at the last bytes alone, so an invalid byte earlier on does not
+/// stop a cut character being seen.
+fn cut_tail(data: &[u8]) -> Option<Cut> {
+    for have in 1..=3.min(data.len()) {
+        let byte = data[data.len() - have];
         if byte & 0xC0 == 0x80 {
             continue; // a continuation byte: look further back for its lead
         }
@@ -198,11 +204,11 @@ fn incomplete_tail(data: &[u8]) -> (usize, usize) {
             0xC2..=0xDF => 2,
             0xE0..=0xEF => 3,
             0xF0..=0xF4 => 4,
-            _ => return (0, 0),
+            _ => return None,
         };
-        return if need > back { (back, need) } else { (0, 0) };
+        return (need > have).then_some(Cut { have, need });
     }
-    (0, 0)
+    None
 }
 
 impl History {
@@ -234,20 +240,19 @@ impl History {
         let truncated = after < s.base;
         let start = after.clamp(s.base, end);
         let skip = (start - s.base) as usize;
-        let held_end = s.bytes.len() - skip;
+        let available = s.bytes.len() - skip;
         let take = |n: usize| -> Vec<u8> { s.bytes.range(skip..skip + n).copied().collect() };
-        let mut n = max.min(held_end);
+        let mut n = max.min(available);
         let mut data = take(n);
-        // hold back a character cut at the end of what is there: its rest comes with the next poll
-        if !whole || n == max {
-            let (held, need) = incomplete_tail(&data);
-            if held < n || n < max {
-                n -= held;
-                data.truncate(n);
-            } else if held > 0 && held_end - n >= need - held {
-                // `max` is shorter than the character: give it whole, so a poll always ends on a boundary
-                n += need - held;
+        // a poll ends on a character boundary: a cut character is completed from what is there, or left for the next
+        // poll while the process may still write its rest (`whole` says nothing more will come)
+        if let Some(Cut { have, need }) = cut_tail(&data) {
+            if available - n >= need - have {
+                n += need - have;
                 data = take(n);
+            } else if !whole {
+                n -= have;
+                data.truncate(n);
             }
         }
         Chunk {

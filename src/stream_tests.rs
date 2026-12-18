@@ -161,3 +161,15 @@ fn a_small_max_still_advances_over_a_long_character() {
     }
     assert_eq!(seen, "é€".as_bytes());
 }
+
+#[test]
+fn a_character_split_across_pushes_is_not_returned_in_halves() {
+    let h = History::new();
+    let e = "é".as_bytes();
+    h.push(&e[..1]);
+    let first = h.poll(0, 1, false);
+    assert_eq!((first.data.as_slice(), first.next), (&b""[..], 0));
+    h.push(&e[1..]);
+    let second = h.poll(0, 1, false);
+    assert_eq!((second.data.as_slice(), second.next), (e, 2));
+}
