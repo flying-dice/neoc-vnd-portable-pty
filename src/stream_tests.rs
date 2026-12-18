@@ -143,3 +143,20 @@ fn a_cut_character_is_held_back_after_an_invalid_byte() {
     h.push(&bytes);
     assert_eq!(h.poll(0, 10, false).data, vec![0xFF, b'a']);
 }
+
+#[test]
+fn a_small_max_still_advances_over_a_long_character() {
+    let h = History::new();
+    h.push("é€".as_bytes());
+    let mut at = 0;
+    let mut seen = Vec::new();
+    for _ in 0..10 {
+        let c = h.poll(at, 1, true);
+        if c.data.is_empty() {
+            break;
+        }
+        seen.extend(c.data);
+        at = c.next;
+    }
+    assert_eq!(seen, "é€".as_bytes());
+}

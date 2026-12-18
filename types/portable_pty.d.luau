@@ -23,20 +23,6 @@ export type portable_pty_ExitStatus = {
 	success: boolean,
 }
 
---- What `output` returns.
-export type portable_pty_Output = {
-	--- The text written from `after` on, at most `max` bytes (a character cut at the end is left for the next call).
-	data: string,
-	--- The offset to pass as `after` next time.
-	next: number,
-	--- The process has ended and its output was read to the end.
-	exited: boolean,
-	--- The exit code once `exited`.
-	exit_code: number?,
-	--- Output between `after` and `data` was dropped: the session keeps the last 256 KiB.
-	truncated: boolean,
-}
-
 --- A terminal and the process on it: what `spawn_command` returns. Copies of the handle are the same terminal;
 --- it is closed when the last one is collected.
 declare extern type portable_pty_Pty with
@@ -153,7 +139,7 @@ declare extern type portable_pty_Pty with
 	--- the start), at most `max` bytes (from 1 to 65536, the default), as text: bytes that are not UTF-8 come as U+FFFD. Poll with `after = next` of the last
 	--- call. Any VM can poll the same session, so the output is kept (the last 256 KiB), not taken. Only for a
 	--- session (`open`); `invalid_input` for a terminal from `spawn_command`.
-	output: (self: portable_pty_Pty, after: number?, max: number?) -> (portable_pty_Output?, portable_pty_PtyError?)
+	output: (self: portable_pty_Pty, after: number?, max: number?) -> (portable_pty_SessionOutput?, portable_pty_PtyError?)
 end
 
 --- The kinds of `portable_pty_PtyError`.
@@ -174,6 +160,20 @@ export type portable_pty_PtyError =
 	| { kind: "io", reason: string, message: string, op: string }
 	--- Anything else, reported and never hidden.
 	| { kind: "other", reason: string, message: string, op: string }
+
+--- What `output` returns.
+export type portable_pty_SessionOutput = {
+	--- The text written from `after` on, at most `max` bytes (a character cut at the end is left for the next call).
+	data: string,
+	--- The offset to pass as `after` next time.
+	next: number,
+	--- The process has ended and its output was read to the end.
+	exited: boolean,
+	--- The exit code once `exited`.
+	exit_code: number?,
+	--- Output between `after` and `data` was dropped: the session keeps the last 256 KiB.
+	truncated: boolean,
+}
 
 --- What `spawn_command` starts, and the size of the terminal it starts it on.
 export type portable_pty_Spawn = {

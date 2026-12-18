@@ -38,7 +38,7 @@ use pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 use crate::api::{ExitStatus, PtyError};
 use crate::options::{Command, existing_dir};
-use crate::stream::{History, Output, READ_CHUNK};
+use crate::stream::{Chunk, History, Output, READ_CHUNK};
 
 /// How long the child's thread sleeps between two looks at a process that gave no sign of ending. The end of the
 /// output wakes it at once (see [`Signal::Look`]), so this is only how late `wait()` learns of a process that ended
@@ -225,11 +225,7 @@ impl Terminal {
 
     /// A session's output from the absolute offset `after`, without waiting; `None` for a terminal that is not a
     /// session. Also whether the process has ended, and how.
-    pub(crate) fn poll(
-        &self,
-        after: u64,
-        max: usize,
-    ) -> Option<(crate::stream::Chunk, Option<ExitStatus>)> {
+    pub(crate) fn poll(&self, after: u64, max: usize) -> Option<(Chunk, Option<ExitStatus>)> {
         let history = self.history.as_ref()?;
         let exit = match self.exit.get() {
             Some(Ended::Status(s)) => Some(s),
@@ -237,7 +233,10 @@ impl Terminal {
         };
         // over: the process ended and its output has been read to the end (so nothing more will be appended)
         let over = exit.is_some() && self.output.ended();
-        Some((history.poll(after, max, over), exit.filter(|_| over)))
+        let chunk = history.poll(after, max, over);
+        // exited only once the caller has been given everything
+        let exit = exit.filter(|_| over && chunk.next == chunk.end);
+        Some((chunk, exit))
     }
 
     pub(crate) fn is_closed(&self) -> bool {

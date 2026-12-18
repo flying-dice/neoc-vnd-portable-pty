@@ -171,7 +171,7 @@ mod api {
 
     /// What `output` returns.
     #[derive(Debug, Clone, PartialEq, Eq, Serialize, Shape)]
-    pub struct Output {
+    pub struct SessionOutput {
         /// The text written from `after` on, at most `max` bytes (a character cut at the end is left for the next call).
         pub data: String,
         /// The offset to pass as `after` next time.
@@ -336,7 +336,11 @@ mod api {
         /// the start), at most `max` bytes (from 1 to 65536, the default), as text: bytes that are not UTF-8 come as U+FFFD. Poll with `after = next` of the last
         /// call. Any VM can poll the same session, so the output is kept (the last 256 KiB), not taken. Only for a
         /// session (`open`); `invalid_input` for a terminal from `spawn_command`.
-        pub fn output(&self, after: Option<f64>, max: Option<u32>) -> Result<Output, PtyError> {
+        pub fn output(
+            &self,
+            after: Option<f64>,
+            max: Option<u32>,
+        ) -> Result<SessionOutput, PtyError> {
             let max = stream::read_size(max).map_err(|reason| PtyError::InvalidInput { reason })?;
             let after = match after {
                 None => 0,
@@ -352,7 +356,7 @@ mod api {
                     reason: "`output` is for a session from `open`".to_owned(),
                 });
             };
-            Ok(Output {
+            Ok(SessionOutput {
                 data: String::from_utf8_lossy(&chunk.data).into_owned(),
                 next: chunk.next,
                 exited: exit.is_some(),

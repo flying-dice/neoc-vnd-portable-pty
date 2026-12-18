@@ -182,6 +182,8 @@ pub(crate) struct Chunk {
     pub(crate) next: u64,
     /// Bytes between `after` and the start of `data` were dropped (the poll was too late, or slow).
     pub(crate) truncated: bool,
+    /// The offset after the last byte held when this was taken.
+    pub(crate) end: u64,
 }
 
 /// How many bytes at the end of `data` are the start of a UTF-8 character whose rest is not there yet. Looks at the
@@ -245,13 +247,18 @@ impl History {
         }
         // hold back a character cut at the end of what is there: its rest comes with the next poll
         if !whole || n == max {
-            n -= incomplete_tail(&data);
-            data.truncate(n);
+            // never to nothing: a `max` shorter than a character would never advance
+            let held = incomplete_tail(&data);
+            if held < n || n < max {
+                n -= held;
+                data.truncate(n);
+            }
         }
         Chunk {
             data,
             next: start + n as u64,
             truncated,
+            end,
         }
     }
 }
