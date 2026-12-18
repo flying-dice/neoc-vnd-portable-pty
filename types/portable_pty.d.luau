@@ -50,7 +50,7 @@ declare extern type portable_pty_Pty with
 	--- writes more waits in its write until the script reads.
 	---
 	--- This blocks the script until there is output or its end: a process that stays silent keeps a read
-	--- waiting.
+	--- waiting. It is not for a session (`open`): that is `invalid_input`, use `output`.
 	---
 	--- ```luau
 	--- local function output(pty)
@@ -150,7 +150,7 @@ declare extern type portable_pty_Pty with
 	--- ```
 	close: (self: portable_pty_Pty) -> ()
 	--- Session output, without waiting: what the process wrote from the absolute offset `after` (0 when not given:
-	--- the start), at most `max` bytes (from 1 to 65536, the default). Poll with `after = next` of the last
+	--- the start), at most `max` bytes (from 1 to 65536, the default), as text: bytes that are not UTF-8 come as U+FFFD. Poll with `after = next` of the last
 	--- call. Any VM can poll the same session, so the output is kept (the last 256 KiB), not taken. Only for a
 	--- session (`open`); `invalid_input` for a terminal from `spawn_command`.
 	output: (self: portable_pty_Pty, after: number?, max: number?) -> (portable_pty_Output?, portable_pty_PtyError?)

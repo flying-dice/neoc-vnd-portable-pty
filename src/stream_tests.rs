@@ -134,3 +134,12 @@ fn history_holds_back_a_cut_character() {
     h.push(&"é".as_bytes()[1..]);
     assert_eq!(h.poll(0, 10, false).data, "é".as_bytes());
 }
+
+#[test]
+fn a_cut_character_is_held_back_after_an_invalid_byte() {
+    let h = History::new();
+    let mut bytes = vec![0xFF, b'a'];
+    bytes.extend_from_slice(&"é".as_bytes()[..1]);
+    h.push(&bytes);
+    assert_eq!(h.poll(0, 10, false).data, vec![0xFF, b'a']);
+}

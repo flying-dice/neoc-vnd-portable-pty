@@ -184,6 +184,25 @@ pub(crate) struct Chunk {
     pub(crate) truncated: bool,
 }
 
+/// How many bytes at the end of `data` are the start of a UTF-8 character whose rest is not there yet. Looks at the
+/// last bytes alone, so an invalid byte earlier on does not stop a cut character being held back.
+fn incomplete_tail(data: &[u8]) -> usize {
+    for back in 1..=3.min(data.len()) {
+        let byte = data[data.len() - back];
+        if byte & 0xC0 == 0x80 {
+            continue; // a continuation byte: look further back for its lead
+        }
+        let need = match byte {
+            0xC2..=0xDF => 2,
+            0xE0..=0xEF => 3,
+            0xF0..=0xF4 => 4,
+            _ => return 0,
+        };
+        return if need > back { back } else { 0 };
+    }
+    0
+}
+
 impl History {
     pub(crate) fn new() -> Self {
         Self {
@@ -225,11 +244,8 @@ impl History {
             data.extend_from_slice(&tail[skip - head.len()..skip - head.len() + n]);
         }
         // hold back a character cut at the end of what is there: its rest comes with the next poll
-        if (!whole || n == max)
-            && let Err(e) = std::str::from_utf8(&data)
-            && e.error_len().is_none()
-        {
-            n = e.valid_up_to();
+        if !whole || n == max {
+            n -= incomplete_tail(&data);
             data.truncate(n);
         }
         Chunk {

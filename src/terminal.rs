@@ -163,7 +163,16 @@ pub(crate) struct Terminal {
 
 impl Terminal {
     /// Open a terminal and start `command` on it. It forks, so it may take a moment.
-    pub(crate) fn spawn(command: Command, session: bool) -> Result<Self, PtyError> {
+    pub(crate) fn spawn(command: Command) -> Result<Self, PtyError> {
+        Self::start(command, false)
+    }
+
+    /// As [`Terminal::spawn`], for a session: the output is kept for polls and nothing waits for a `read`.
+    pub(crate) fn spawn_session(command: Command) -> Result<Self, PtyError> {
+        Self::start(command, true)
+    }
+
+    fn start(command: Command, session: bool) -> Result<Self, PtyError> {
         let size = PtySize {
             rows: command.rows,
             cols: command.cols,
@@ -204,6 +213,10 @@ impl Terminal {
             process_id,
             closed: AtomicBool::new(false),
         })
+    }
+
+    pub(crate) fn is_session(&self) -> bool {
+        self.history.is_some()
     }
 
     pub(crate) fn output(&self) -> &Output {

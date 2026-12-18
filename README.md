@@ -223,7 +223,7 @@ library, which the process loads once: it returns a session id, and `portable_pt
 from any VM (`nil` when closed or expired). A thread of the session drains the terminal into the last 256 KiB of output,
 so nothing blocks: `pty:output(after, max)` returns `{ data, next, exited, exit_code, truncated }` for the bytes from the
 absolute offset `after` (poll with the last `next`), and several readers can follow the same session. `write` and `resize`
-work as before; `close()` ends the process and removes the session. A session nobody looked up for an hour is closed the
+work as before (`read` is not for a session: it is `invalid_input`, and `output` returns text, with U+FFFD for bytes that are not UTF-8); `close()` ends the process and removes the session. A session nobody looked up for an hour is closed the
 next time one is opened. The library pins itself in memory (`RTLD_NODELETE`) so the registry outlives any one VM.
 
 ## Releasing

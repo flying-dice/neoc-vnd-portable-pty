@@ -61,15 +61,14 @@ fn a_command_that_is_not_there_is_a_spawn_error_and_a_directory_that_is_not_ther
         cols: 80,
     };
     let Err(PtyError::Spawn { reason }) =
-        Terminal::spawn(command("/nowhere/neoc-no-such-program", None), false)
+        Terminal::spawn(command("/nowhere/neoc-no-such-program", None))
     else {
         panic!("a spawn error");
     };
     assert!(reason.contains("neoc-no-such-program"), "{reason}");
-    let Err(PtyError::Spawn { reason }) = Terminal::spawn(
-        command("/bin/sh", Some("/nowhere/neoc-no-such-directory")),
-        false,
-    ) else {
+    let Err(PtyError::Spawn { reason }) =
+        Terminal::spawn(command("/bin/sh", Some("/nowhere/neoc-no-such-directory")))
+    else {
         panic!("a spawn error");
     };
     assert!(
@@ -92,7 +91,7 @@ fn dropping_the_last_owner_ends_and_reaps_a_process_that_ignores_the_hangup() {
         rows: 24,
         cols: 80,
     };
-    let terminal = Terminal::spawn(command, false).expect("the shell starts");
+    let terminal = Terminal::spawn(command).expect("the shell starts");
     // the trap is set once it says so: until then the hangup would end the shell
     let mut seen = Vec::new();
     while !String::from_utf8_lossy(&seen).contains("ready") {

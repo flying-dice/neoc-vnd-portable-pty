@@ -1,7 +1,8 @@
 //! The sessions of this library, by id. The library is loaded once into the process (one path, one `dlopen`), so this
 //! static is shared by every VM that requires it: a session opened in one VM is reached by its id from another.
 //!
-//! The library is also pinned (`RTLD_NODELETE`) at its first load: closing the last VM that required it must not
+//! The library is also pinned (`RTLD_NODELETE`) the first time the registry is used (the first `open` or `session`
+//! call): closing the last VM that required it must not
 //! unload it, which would drop this registry and leave the sessions' threads running unmapped code.
 
 use std::collections::HashMap;
@@ -32,13 +33,10 @@ fn sessions() -> &'static Mutex<HashMap<String, Entry>> {
 fn new_id() -> String {
     use std::io::Read;
     let mut bytes = [0u8; 16];
-    let ok = std::fs::File::open("/dev/urandom")
+    // never a guessable id: refuse to hand out a shell without randomness
+    std::fs::File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut bytes))
-        .is_ok();
-    if !ok {
-        // never a guessable id: refuse to hand out a shell without randomness
-        panic!("no randomness for a session id");
-    }
+        .expect("no randomness for a session id");
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -47,15 +45,9 @@ pub(crate) fn insert(terminal: Arc<Terminal>) -> String {
     let expired: Vec<Arc<Terminal>> = {
         let mut map = sessions().lock();
         let now = Instant::now();
-        let old: Vec<String> = map
-            .iter()
-            .filter(|(_, e)| now.duration_since(e.last) > IDLE)
-            .map(|(k, _)| k.clone())
-            .collect();
-        let expired = old
-            .iter()
-            .filter_map(|k| map.remove(k))
-            .map(|e| e.terminal)
+        let expired = map
+            .extract_if(|_, e| now.duration_since(e.last) > IDLE)
+            .map(|(_, e)| e.terminal)
             .collect();
         map.insert(
             id.clone(),

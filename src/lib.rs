@@ -196,7 +196,7 @@ mod api {
         /// writes more waits in its write until the script reads.
         ///
         /// This blocks the script until there is output or its end: a process that stays silent keeps a read
-        /// waiting.
+        /// waiting. It is not for a session (`open`): that is `invalid_input`, use `output`.
         ///
         /// ```luau
         /// local function output(pty)
@@ -217,6 +217,11 @@ mod api {
         /// ```
         pub fn read(&self, max: Option<u32>) -> Result<Option<Bytes>, PtyError> {
             let max = stream::read_size(max).map_err(|reason| PtyError::InvalidInput { reason })?;
+            if self.terminal.is_session() {
+                return Err(PtyError::InvalidInput {
+                    reason: "a session is polled with `output`, not `read`".to_owned(),
+                });
+            }
             match self.terminal.output().read(max) {
                 Read::Bytes(bytes) => Ok(Some(Bytes(bytes))),
                 Read::End => Ok(None),
@@ -328,7 +333,7 @@ mod api {
         }
 
         /// Session output, without waiting: what the process wrote from the absolute offset `after` (0 when not given:
-        /// the start), at most `max` bytes (from 1 to 65536, the default). Poll with `after = next` of the last
+        /// the start), at most `max` bytes (from 1 to 65536, the default), as text: bytes that are not UTF-8 come as U+FFFD. Poll with `after = next` of the last
         /// call. Any VM can poll the same session, so the output is kept (the last 256 KiB), not taken. Only for a
         /// session (`open`); `invalid_input` for a terminal from `spawn_command`.
         pub fn output(&self, after: Option<f64>, max: Option<u32>) -> Result<Output, PtyError> {
@@ -378,7 +383,7 @@ mod api {
     /// ```
     pub fn spawn_command(opts: Spawn) -> Result<Pty, PtyError> {
         let command = options::command(opts)?;
-        let terminal = Terminal::spawn(command, false)?;
+        let terminal = Terminal::spawn(command)?;
         Ok(Pty {
             terminal: Arc::new(terminal),
             id: None,
@@ -398,7 +403,7 @@ mod api {
     /// ```
     pub fn open(opts: Spawn) -> Result<String, PtyError> {
         let command = options::command(opts)?;
-        let terminal = Arc::new(Terminal::spawn(command, true)?);
+        let terminal = Arc::new(Terminal::spawn_session(command)?);
         Ok(registry::insert(terminal))
     }
 
